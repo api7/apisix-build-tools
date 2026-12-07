@@ -54,6 +54,14 @@ build_apisix_base_apk() {
     ${BUILD_PATH}/build-apisix-base.sh
 }
 
+# runtime 2.x (Apache APISIX v4) has its own recipe; other versions are 1.x.
+runtime_build_script() {
+    case "${runtime_version:-0}" in
+        2.*) echo "${BUILD_PATH}/build-apisix-runtime-2.sh" ;;
+        *)   echo "${BUILD_PATH}/build-apisix-runtime.sh" ;;
+    esac
+}
+
 build_apisix_runtime_rpm() {
     if [[ "$IMAGE_BASE" == "rockylinux" || "$IMAGE_BASE" == "centos" ]]; then
         # RHEL/Rocky/CentOS el8/el9 toolchain. perl-core provides the core
@@ -85,7 +93,7 @@ build_apisix_runtime_rpm() {
     yum -y install openresty-pcre-devel openresty-zlib-devel
 
     export_openresty_variables
-    ${BUILD_PATH}/build-apisix-runtime.sh
+    "$(runtime_build_script)"
 }
 
 build_apisix_runtime_deb() {
@@ -114,12 +122,12 @@ build_apisix_runtime_deb() {
     if [[ $build_latest == "latest" ]]; then
         unset OR_PREFIX
     fi
-    ${BUILD_PATH}/build-apisix-runtime.sh ${build_latest}
+    "$(runtime_build_script)" ${build_latest}
 }
 
 build_apisix_runtime_apk() {
     export_openresty_variables
-    ${BUILD_PATH}/build-apisix-runtime.sh
+    "$(runtime_build_script)"
 }
 
 export_openresty_variables() {
