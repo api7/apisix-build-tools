@@ -1,0 +1,88 @@
+name: package apisix-runtime 2.x
+
+# Build apisix-runtime 2.x (the runtime of Apache APISIX v4) and
+# apisix-runtime-dev for one deb and one rpm target. Then, in a clean
+# container where only those two packages are installed, build a dynamic
+# module from apisix-runtime-dev and run the contract test
+# (runtime-2/test/contract-test.sh).
+#
+# The packages are kept as workflow artifacts, so a change can be tried in
+# other repositories before it is released.
+
+on:
+  push:
+    branches: [ master, runtime-2.x ]
+  pull_request:
+    branches: [ master, runtime-2.x ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: build and test (${{ matrix.target.name }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      RUNTIME_VERSION: 2.0.0
+    strategy:
+      fail-fast: false
+      matrix:
+        target:
+          - name: debian-bookworm
+            type: deb
+            image_base: debian
+            image_tag: bookworm-slim
+            test_image: debian:bookworm-slim
+          - name: el9
+            type: rpm
+            image_base: rockylinux
+            image_tag: "9"
+            test_image: rockylinux:9
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y make ruby ruby-dev rubygems build-essential rpm
+
+      - name: build apisix-runtime and apisix-runtime-dev
+        env:
+          # Stream inner docker build output so a failing build step surfaces in CI.
+          BUILDKIT_PROGRESS: plain
+        run: |
+          make package type=${{ matrix.target.type }} app=apisix-runtime runtime_version=${RUNTIME_VERSION} \
+            image_base=${{ matrix.target.image_base }} image_tag=${{ matrix.target.image_tag }} arch=linux/amd64
+          ls -l output
+
+      - name: run the apisix-runtime-dev contract test in a clean container
+        run: |
+          docker run --rm -v "$PWD/output:/output:ro" -v "$PWD/runtime-2/test:/test:ro" \
+            ${{ matrix.target.test_image }} bash -euxc '
+              if command -v apt-get >/dev/null; then
+                apt-get update
+                apt-get install -y --no-install-recommends ca-certificates curl gcc libc6-dev libclang-dev binutils procps
+                dpkg -i /output/apisix-runtime_*.deb /output/apisix-runtime-dev_*.deb
+              else
+                dnf install -y --allowerasing gcc clang-devel binutils procps-ng curl
+                dnf install -y /output/apisix-runtime-2*.rpm /output/apisix-runtime-dev-2*.rpm
+              fi
+              curl --proto "=https" --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+              . "$HOME/.cargo/env"
+              /test/contract-test.sh
+            '
+
+      - name: upload packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: apisix-runtime-2-${{ matrix.target.name }}
+          path: |
+            output/*.deb
+            output/*.rpm
+            output/*.tar.gz
+          retention-days: 14
+          if-no-files-found: error
