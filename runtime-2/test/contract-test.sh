@@ -95,6 +95,11 @@ check_requests() {
     if [ "$code" == 200 ]; then pass "$label: Rust reads r->uri and r->method like nginx ($(cat "$work/body"))"
     else fail "$label: /ffi returned $code: $(cat "$work/body")"; fi
 
+    code=$(curl -sS --max-time 5 -o "$work/body" -w '%{http_code}' -X POST \
+        "http://127.0.0.1:$HTTP_PORT/ffi/$(printf 'x%.0s' $(seq 1 2000))" || echo 000)
+    if [ "$code" == 200 ]; then pass "$label: the same holds for a POST with a 2005-byte URI ($(cat "$work/body"))"
+    else fail "$label: POST /ffi/<long> returned $code: $(cat "$work/body")"; fi
+
     code=$(http_get /preload)
     if [ "$code" == 200 ] && grep -q "abi=$manifest_abi" "$work/body"; then
         pass "$label: T1 preload package and FFI agree on the ABI fingerprint"
@@ -122,12 +127,14 @@ so=$(build_module "$DEV_ROOT" a)
 pass "the contract module builds from apisix-runtime-dev"
 
 # 2. Exported and imported symbols.
-unexpected=$(nm -D --defined-only "$so" | awk '{print $3}' \
+exports=$(nm -D --defined-only "$so") || die "nm failed on $so"
+unexpected=$(awk '{print $3}' <<< "$exports" \
     | grep -v -E '^(ngx_modules|ngx_module_names|ngx_module_order|ngx_http_apisix_contract_module|apisix_rs_[a-z0-9_]+)$' || true)
 if [ -z "$unexpected" ]; then pass "the module exports only its module symbols and apisix_rs_* functions"
 else fail "unexpected exported symbols: $(echo "$unexpected" | tr '\n' ' ')"; fi
-if readelf -d "$so" | grep NEEDED | grep -q -E 'libssl|libcrypto'; then
-    fail "the module links OpenSSL: $(readelf -d "$so" | grep NEEDED | tr -s ' ')"
+dynamic=$(readelf -d "$so") || die "readelf failed on $so"
+if grep NEEDED <<< "$dynamic" | grep -q -E 'libssl|libcrypto'; then
+    fail "the module links OpenSSL: $(grep NEEDED <<< "$dynamic" | tr -s ' ')"
 else
     pass "the module does not link OpenSSL"
 fi
@@ -181,7 +188,8 @@ http {
                 local r = base.get_request()
                 local uri_len = tonumber(ffi.C.apisix_rs_contract_uri_len(r))
                 local method = tonumber(ffi.C.apisix_rs_contract_method(r))
-                local ok = uri_len == #ngx.var.uri and method == ngx.HTTP_GET
+                local ok = uri_len == #ngx.var.uri
+                           and method == ngx["HTTP_" .. ngx.req.get_method()]
                 ngx.status = ok and 200 or 500
                 ngx.print("uri_len=", uri_len, " method=", method)
             }
@@ -246,7 +254,8 @@ mv -f "$work/modules/contract.so.new" "$work/modules/contract.so"
 old=$(worker_pids)
 "$NGINX" -p "$prefix" -c conf/nginx.conf -s reload
 if wait_new_workers "$old"; then
-    http_get /tag >/dev/null
+    code=$(http_get /tag)
+    [ "$code" == 200 ] || echo "NOTE: /tag returned HTTP $code after replacing the module file"
     case "$(cat "$work/body")" in
         a) echo "NOTE: after replacing the module file, a reload kept running the old module; restart or upgrade the binary (USR2) to switch" ;;
         b) echo "NOTE: after replacing the module file, a reload loaded the new module" ;;
@@ -261,8 +270,10 @@ else pass "nginx quit gracefully"; fi
 
 if grep -E '\[(error|crit|alert|emerg)\]' "$prefix/logs/error.log"; then
     fail "the error log has errors (above)"
-else
+elif [ $? -eq 1 ]; then
     pass "no errors in the error log over start, reloads and quit"
+else
+    fail "cannot read $prefix/logs/error.log"
 fi
 
 # 6. A module built against another ABI fingerprint is rejected.
@@ -299,10 +310,12 @@ else
 fi
 for header in ngx_http_lua_common.h ndk.h ngx_http_apisix_module.h; do
     printf '#include <ngx_config.h>\n#include <ngx_core.h>\n#include <%s>\n' "$header" > "$work/t2.c"
-    if cc -fsyntax-only "${cc_flags[@]}" "$work/t2.c" 2>/dev/null; then
+    if cc -fsyntax-only "${cc_flags[@]}" "$work/t2.c" 2> "$work/t2.log"; then
         fail "internal header $header is reachable from apisix-runtime-dev"
-    else
+    elif grep -q -E "$header: No such file|'$header' file not found" "$work/t2.log"; then
         pass "internal header $header is not reachable"
+    else
+        fail "including $header failed for another reason: $(head -3 "$work/t2.log")"
     fi
 done
 

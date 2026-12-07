@@ -25,7 +25,8 @@ use std::time::Duration;
 use ngx::ffi::{
     ngx_close_connection, ngx_conf_t, ngx_connection_t, ngx_cycle_t, ngx_event_t,
     ngx_get_connection, ngx_handle_read_event, ngx_http_module_t, ngx_http_request_t, ngx_int_t,
-    ngx_module_t, ngx_uint_t, NGX_APISIX_ABI, NGX_HTTP_MODULE, NGX_LOG_ERR, NGX_LOG_NOTICE,
+    ngx_log_t, ngx_module_t, ngx_uint_t, NGX_APISIX_ABI, NGX_HTTP_MODULE, NGX_LOG_ALERT,
+    NGX_LOG_ERR, NGX_LOG_NOTICE,
 };
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
@@ -69,6 +70,8 @@ static OBSERVED_STATUS: AtomicI32 = AtomicI32::new(0);
 /// writes to the error log.
 static PROBE_ERROR: Mutex<Option<String>> = Mutex::new(None);
 static WAKEUP: AtomicPtr<ngx_connection_t> = AtomicPtr::new(ptr::null_mut());
+/// The worker's log, for the one error the Tokio thread must report itself.
+static LOG: AtomicPtr<ngx_log_t> = AtomicPtr::new(ptr::null_mut());
 static RUNTIME: Mutex<Option<tokio::runtime::Runtime>> = Mutex::new(None);
 
 unsafe extern "C" fn postconfiguration(cf: *mut ngx_conf_t) -> ngx_int_t {
@@ -104,6 +107,7 @@ unsafe extern "C" fn init_process(cycle: *mut ngx_cycle_t) -> ngx_int_t {
         return NGX_ERROR;
     }
     WAKEUP.store(c, Ordering::Release);
+    LOG.store(log, Ordering::Release);
 
     let runtime = match tokio::runtime::Builder::new_multi_thread()
         .worker_threads(1)
@@ -127,11 +131,17 @@ unsafe extern "C" fn init_process(cycle: *mut ngx_cycle_t) -> ngx_int_t {
         let one: u64 = 1;
         let written = unsafe { libc::write(fd, ptr::addr_of!(one).cast(), 8) };
         if written != 8 {
-            // The event loop cannot be told; the test then sees status 0.
-            eprintln!(
-                "apisix contract: write() to the eventfd failed: {}",
-                std::io::Error::last_os_error()
-            );
+            // The event loop cannot be woken to log this, so log it from here,
+            // as nginx's own thread pools do from their threads.
+            let err = std::io::Error::last_os_error();
+            let log = LOG.load(Ordering::Acquire);
+            if !log.is_null() {
+                ngx::ngx_log_error!(
+                    NGX_LOG_ALERT,
+                    log,
+                    "apisix contract: write() to the eventfd failed: {err}"
+                );
+            }
         }
     });
     *RUNTIME.lock().unwrap() = Some(runtime);
