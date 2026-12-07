@@ -142,6 +142,41 @@ rm -rf "bundle/lua-resty-limit-traffic-$or_limit_ver/.git"
 ngx_lua_bundle_dir=$(find bundle -maxdepth 1 -type d -name 'ngx_lua-*' | head -n 1)
 export NGX_HTTP_LUA_MODULE_DIR="$PWD/$ngx_lua_bundle_dir"
 
+# Modules that APISIX v4 does not use. Compared with the 1.x recipe, the
+# optional addition, auth_request, secure_link, random_index, gzip_static,
+# sub, dav, flv, mp4 and gunzip modules are not enabled either.
+#   - OpenResty modules: echo and headers-more stay, because the APISIX
+#     test suite uses echo and nginx.conf uses more_set_input_headers.
+#     ngx_devel_kit goes with the modules that need it (set-misc,
+#     form-input, encrypted-session, array-var); APISIX does not use
+#     ndk.set_var.
+#   - nginx modules for serving files or other upstream protocols.
+# Do not add --without-http-cache or --without-pcre: both change the module
+# signature, and proxy-cache needs the HTTP cache.
+without_unused="
+    --without-http_xss_module
+    --without-http_coolkit_module
+    --without-http_set_misc_module
+    --without-http_form_input_module
+    --without-http_encrypted_session_module
+    --without-http_srcache_module
+    --without-http_lua_upstream_module
+    --without-http_array_var_module
+    --without-http_memc_module
+    --without-http_redis2_module
+    --without-http_redis_module
+    --without-ngx_devel_kit_module
+    --without-http_ssi_module
+    --without-http_userid_module
+    --without-http_autoindex_module
+    --without-http_empty_gif_module
+    --without-http_browser_module
+    --without-http_memcached_module
+    --without-http_scgi_module
+    --without-http_uwsgi_module
+    --without-http_fastcgi_module
+"
+
 ./configure --prefix="$OR_PREFIX" \
     --with-cc-opt="-DAPISIX_RUNTIME_VER=$runtime_version $cc_opt" \
     --with-ld-opt="$ld_opt" \
@@ -170,16 +205,7 @@ export NGX_HTTP_LUA_MODULE_DIR="$PWD/$ngx_lua_bundle_dir"
     --without-mail_smtp_module \
     --with-http_stub_status_module \
     --with-http_realip_module \
-    --with-http_addition_module \
-    --with-http_auth_request_module \
-    --with-http_secure_link_module \
-    --with-http_random_index_module \
-    --with-http_gzip_static_module \
-    --with-http_sub_module \
-    --with-http_dav_module \
-    --with-http_flv_module \
-    --with-http_mp4_module \
-    --with-http_gunzip_module \
+    $without_unused \
     --with-threads \
     --with-compat \
     --with-luajit-xcflags="$luajit_xcflags" \
