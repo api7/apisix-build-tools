@@ -5,7 +5,14 @@
 # APISIX 3.x:
 #   - every source is pinned in runtime-2/sources.lock and verified by
 #     SHA-256 or commit SHA, and downloads verify TLS certificates;
-#   - wasm-nginx-module is not built.
+#   - wasm-nginx-module is not built;
+#   - after configure, an ABI fingerprint of the patched and configured
+#     headers is written to objs/ngx_apisix_abi.h; apisix-nginx-module's
+#     nginx-module_signature_abi.patch appends it to NGX_MODULE_SIGNATURE,
+#     so nginx rejects dynamic modules built against other headers;
+#   - apisix-runtime-dev, the contract for building dynamic modules such as
+#     APISIX v4's ngx_http_apisix_rs_module.so, is installed to $OR_PREFIX/dev
+#     (see runtime-2/dev.sh).
 #
 # To build a source from a local checkout, set <NAME>_SRC (see
 # runtime-2/sources.lock), e.g.
@@ -179,6 +186,10 @@ export NGX_HTTP_LUA_MODULE_DIR="$PWD/$ngx_lua_bundle_dir"
     $no_pool_patch \
     -j`nproc`
 
+# Stage apisix-runtime-dev and generate the ABI fingerprint before make, so
+# the runtime is compiled with the fingerprint in its module signature.
+"$script_dir/runtime-2/dev.sh" stage "$workdir" "$openresty_dir"
+
 make -j`nproc`
 sudo make install
 cd ..
@@ -198,3 +209,5 @@ sudo install -m 644 "$ngx_http_ffi_client_dir"/lib/resty/ngx_http_ffi_client.lua
 cd "$apisix_nginx_module_dir" || exit 1
 sudo OPENRESTY_PREFIX="$OR_PREFIX" make install
 cd ..
+
+"$script_dir/runtime-2/dev.sh" install "$workdir" "$openresty_dir"
