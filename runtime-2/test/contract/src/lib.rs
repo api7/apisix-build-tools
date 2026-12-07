@@ -20,6 +20,7 @@ use std::ffi::{c_char, c_int, c_long, c_ulong, c_void};
 use std::ptr;
 use std::sync::atomic::{AtomicI32, AtomicPtr, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use ngx::ffi::{
     ngx_close_connection, ngx_conf_t, ngx_connection_t, ngx_cycle_t, ngx_event_t,
@@ -64,6 +65,9 @@ ngx::ngx_modules!(ngx_http_apisix_contract_module);
 static PROBE_STATUS: AtomicI32 = AtomicI32::new(0);
 /// The same status, copied by the eventfd handler on the nginx event loop.
 static OBSERVED_STATUS: AtomicI32 = AtomicI32::new(0);
+/// Why the probe failed, logged by the eventfd handler. Only the nginx thread
+/// writes to the error log.
+static PROBE_ERROR: Mutex<Option<String>> = Mutex::new(None);
 static WAKEUP: AtomicPtr<ngx_connection_t> = AtomicPtr::new(ptr::null_mut());
 static RUNTIME: Mutex<Option<tokio::runtime::Runtime>> = Mutex::new(None);
 
@@ -87,7 +91,9 @@ unsafe extern "C" fn init_process(cycle: *mut ngx_cycle_t) -> ngx_int_t {
     }
     let c = ngx_get_connection(fd, log);
     if c.is_null() {
-        libc::close(fd);
+        if libc::close(fd) != 0 {
+            ngx::ngx_log_error!(NGX_LOG_ERR, log, "apisix contract: close() of the eventfd failed");
+        }
         return NGX_ERROR;
     }
     (*c).log = log;
@@ -113,13 +119,20 @@ unsafe extern "C" fn init_process(cycle: *mut ngx_cycle_t) -> ngx_int_t {
     };
     runtime.spawn(async move {
         let status = probe(&addr, &ca).await.unwrap_or_else(|err| {
-            eprintln!("apisix contract: probe failed: {err}");
+            *PROBE_ERROR.lock().unwrap() = Some(format!("HTTPS probe of {addr} failed: {err}"));
             -1
         });
         PROBE_STATUS.store(status, Ordering::Release);
-        let one: u64 = 1;
         // Wake the nginx event loop; on_wakeup runs on the worker's main thread.
-        libc::write(fd, ptr::addr_of!(one).cast(), 8);
+        let one: u64 = 1;
+        let written = unsafe { libc::write(fd, ptr::addr_of!(one).cast(), 8) };
+        if written != 8 {
+            // The event loop cannot be told; the test then sees status 0.
+            eprintln!(
+                "apisix contract: write() to the eventfd failed: {}",
+                std::io::Error::last_os_error()
+            );
+        }
     });
     *RUNTIME.lock().unwrap() = Some(runtime);
     NGX_OK
@@ -131,16 +144,26 @@ unsafe extern "C" fn on_wakeup(ev: *mut ngx_event_t) {
     while libc::read((*c).fd, ptr::addr_of_mut!(value).cast(), 8) == 8 {}
     let status = PROBE_STATUS.load(Ordering::Acquire);
     OBSERVED_STATUS.store(status, Ordering::Release);
-    ngx::ngx_log_error!(
-        NGX_LOG_NOTICE,
-        (*ev).log,
-        "apisix contract: tokio probe finished with status {status}"
-    );
+    // ngx_log_error! expands to statements, so each arm is a block.
+    match PROBE_ERROR.lock().unwrap().take() {
+        Some(err) => {
+            ngx::ngx_log_error!(NGX_LOG_ERR, (*ev).log, "apisix contract: {err}");
+        }
+        None => {
+            ngx::ngx_log_error!(
+                NGX_LOG_NOTICE,
+                (*ev).log,
+                "apisix contract: tokio probe finished with status {status}"
+            );
+        }
+    }
 }
 
 unsafe extern "C" fn exit_process(_cycle: *mut ngx_cycle_t) {
+    // Stop the Tokio threads before closing the eventfd, so that the probe
+    // task cannot write to a closed or reused descriptor.
     if let Some(runtime) = RUNTIME.lock().unwrap().take() {
-        runtime.shutdown_background();
+        runtime.shutdown_timeout(Duration::from_secs(1));
     }
     let c = WAKEUP.swap(ptr::null_mut(), Ordering::AcqRel);
     if !c.is_null() {
