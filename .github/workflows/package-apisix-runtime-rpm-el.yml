@@ -19,7 +19,7 @@ on:
       - 'Makefile'
       - '.github/workflows/package-apisix-runtime-rpm-el.yml'
   pull_request:
-    branches: [ master ]
+    branches: [ master, runtime-2.x ]
     paths:
       - 'utils/**'
       - 'build-apisix-runtime.sh'
