@@ -18,7 +18,10 @@ fi
 dep_pcre="pcre"
 if [ "$PACKAGE_TYPE" == "deb" ]
 then
-	dep_pcre="libpcre3"
+	# nginx and rex_pcre use the PCRE1 bundled in /usr/local/openresty/pcre, the only system PCRE
+	# library in the package is the PCRE2 that rex_pcre2 links against. Ubuntu 26.04 and Debian 13
+	# have no libpcre3.
+	dep_pcre="libpcre2-8-0"
 fi
 dep_which="which"
 if [ "$PACKAGE_TYPE" == "deb" ]
