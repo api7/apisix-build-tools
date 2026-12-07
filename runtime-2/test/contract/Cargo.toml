@@ -1,0 +1,29 @@
+[package]
+name = "apisix-runtime-contract"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Test-only nginx dynamic module that checks the apisix-runtime-dev contract"
+license = "Apache-2.0"
+
+[lib]
+crate-type = ["cdylib"]
+path = "src/lib.rs"
+
+[dependencies]
+libc = "0.2"
+# nginx-sys must be a direct dependency so that its DEP_NGINX_* build
+# metadata (include paths and defines of apisix-runtime-dev) reaches build.rs.
+nginx-sys = "=0.5.0"
+ngx = { version = "=0.5.1", default-features = false, features = ["std"] }
+# rustls with its default crypto provider, as APISIX v4 uses it.
+rustls = "0.23"
+tokio = { version = "1", features = ["rt-multi-thread", "net", "io-util"] }
+tokio-rustls = "0.26"
+
+[build-dependencies]
+cc = "1"
+
+[profile.release]
+# A panic must not unwind into nginx.
+panic = "abort"

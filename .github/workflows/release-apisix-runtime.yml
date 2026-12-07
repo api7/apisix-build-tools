@@ -40,6 +40,13 @@ jobs:
             exit 1
           fi
           echo "VERSION=$version" >> "$GITHUB_ENV"
+          # runtime 2.x packages a pre-release such as 2.0.0-alpha.1 as
+          # 2.0.0~alpha.1, which deb and rpm order before 2.0.0.
+          case "$version" in
+            2.*) pkg_version=$(echo "$version" | sed 's/-/~/') ;;
+            *)   pkg_version="$version" ;;
+          esac
+          echo "PKG_VERSION=$pkg_version" >> "$GITHUB_ENV"
 
       - name: Checkout code
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -65,10 +72,21 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release view "$RELEASE_TAG" >/dev/null
-          gh release upload "$RELEASE_TAG" \
-            "./output/apisix-runtime_${VERSION}-0~debianbookworm-slim_${{ matrix.platform.arch }}.deb" \
-            "./output/apisix-runtime-debug_${VERSION}-0~debianbookworm-slim_${{ matrix.platform.arch }}.deb" \
-            --clobber
+          suffix="${PKG_VERSION}-0~debianbookworm-slim_${{ matrix.platform.arch }}"
+          assets=(
+            "./output/apisix-runtime_${suffix}.deb"
+            "./output/apisix-runtime-debug_${suffix}.deb"
+          )
+          # runtime 2.x also ships apisix-runtime-dev, as a package and an archive.
+          if [[ "$VERSION" == 2.* ]]; then
+            assets+=(
+              "./output/apisix-runtime-dev_${suffix}.deb"
+              "./output/apisix-runtime-dev_${suffix}.tar.gz"
+              "./output/apisix-runtime-debug-dev_${suffix}.deb"
+              "./output/apisix-runtime-debug-dev_${suffix}.tar.gz"
+            )
+          fi
+          gh release upload "$RELEASE_TAG" "${assets[@]}" --clobber
 
   release-rpm:
     name: Release RPM
@@ -99,6 +117,13 @@ jobs:
             exit 1
           fi
           echo "VERSION=$version" >> "$GITHUB_ENV"
+          # runtime 2.x packages a pre-release such as 2.0.0-alpha.1 as
+          # 2.0.0~alpha.1, which deb and rpm order before 2.0.0.
+          case "$version" in
+            2.*) pkg_version=$(echo "$version" | sed 's/-/~/') ;;
+            *)   pkg_version="$version" ;;
+          esac
+          echo "PKG_VERSION=$pkg_version" >> "$GITHUB_ENV"
 
       - name: Checkout code
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -122,7 +147,7 @@ jobs:
 
       - name: Smoke check the rpm before publishing
         run: |
-          RPM="apisix-runtime-${VERSION}-0.${{ matrix.dist.el }}.${{ matrix.platform.rpm_arch }}.rpm"
+          RPM="apisix-runtime-${PKG_VERSION}-0.${{ matrix.dist.el }}.${{ matrix.platform.rpm_arch }}.rpm"
           docker run --rm -v "$PWD/output:/output" rockylinux:${{ matrix.dist.image_tag }} bash -c "
             yum -y localinstall /output/${RPM}
             test -x /usr/local/openresty/bin/openresty
@@ -134,6 +159,16 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release view "$RELEASE_TAG" >/dev/null
-          gh release upload "$RELEASE_TAG" \
-            "./output/apisix-runtime-${VERSION}-0.${{ matrix.dist.el }}.${{ matrix.platform.rpm_arch }}.rpm" \
-            --clobber
+          assets=("./output/apisix-runtime-${PKG_VERSION}-0.${{ matrix.dist.el }}.${{ matrix.platform.rpm_arch }}.rpm")
+          # runtime 2.x also ships apisix-runtime-dev, as a package and an archive.
+          if [[ "$VERSION" == 2.* ]]; then
+            case "${{ matrix.platform.rpm_arch }}" in
+              x86_64) arch=amd64 ;;
+              *)      arch=arm64 ;;
+            esac
+            assets+=(
+              "./output/apisix-runtime-dev-${PKG_VERSION}-0.${{ matrix.dist.el }}.${{ matrix.platform.rpm_arch }}.rpm"
+              "./output/apisix-runtime-dev_${PKG_VERSION}-0~${{ matrix.dist.el }}_${arch}.tar.gz"
+            )
+          fi
+          gh release upload "$RELEASE_TAG" "${assets[@]}" --clobber
