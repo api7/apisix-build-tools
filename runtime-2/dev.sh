@@ -105,16 +105,22 @@ strip_runtime_version() {
     sed -E 's/-DAPISIX_RUNTIME_VER=[^ '"'"'"]*//g; s/  +/ /g'
 }
 
-# pcre_header NAME: path of pcre.h or pcre2.h as the compiler finds it.
-pcre_header() {
+# find_header PREFIX NAME: path of header NAME, looked up first in PREFIX/include
+# and then where the compiler finds system headers. A native build without
+# the openresty-pcre and openresty-zlib packages uses the system libraries.
+find_header() {
     local d
-    for d in "$pcre_prefix/include" /usr/local/include /usr/include; do
-        if [ -f "$d/$1" ]; then
-            echo "$d/$1"
+    for d in "$1/include" /usr/local/include "/usr/include/$(gcc -dumpmachine 2>/dev/null)" /usr/include; do
+        if [ -f "$d/$2" ]; then
+            echo "$d/$2"
             return
         fi
     done
-    rt2_die "cannot find $1"
+    rt2_die "cannot find $2"
+}
+
+pcre_header() {
+    find_header "$pcre_prefix" "$1"
 }
 
 uses_pcre2() {
@@ -342,7 +348,7 @@ install_tree() {
 
     mkdir -p "$stage/deps/include"
     cp -r "$OPENSSL_PREFIX/include/openssl" "$stage/deps/include/"
-    cp "$zlib_prefix"/include/*.h "$stage/deps/include/"
+    cp "$(find_header "$zlib_prefix" zlib.h)" "$(find_header "$zlib_prefix" zconf.h)" "$stage/deps/include/"
     if uses_pcre2 "$(nginx_build_dir "$openresty_dir")"; then
         cp "$(pcre_header pcre2.h)" "$stage/deps/include/"
     else
