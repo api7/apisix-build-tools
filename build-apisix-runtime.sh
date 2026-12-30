@@ -21,22 +21,22 @@ ld_opt=${ld_opt:-"-L$zlib_prefix/lib -L$pcre_prefix/lib -L$OPENSSL_PREFIX/lib -W
 
 # dependencies for building openresty
 OPENSSL_VERSION=${OPENSSL_VERSION:-"3.5.9"}
-OPENRESTY_VERSION=${OPENRESTY_VERSION:-"1.31.8.1"}
+OPENRESTY_VERSION=${OPENRESTY_VERSION:-"1.31.9.1"}
 if [[ ! "$OPENRESTY_VERSION" =~ ^[0-9]+(\.[0-9]+)+$ ]]; then
     echo "ERROR: invalid OPENRESTY_VERSION: $OPENRESTY_VERSION" >&2
     exit 1
 fi
-ngx_multi_upstream_module_ver="1.4.1"
+ngx_multi_upstream_module_ver="1.4.2"
 mod_dubbo_ver="1.0.2"
-apisix_nginx_module_ver=${apisix_nginx_module_ver:-"1.21.2"}
+apisix_nginx_module_ver=${apisix_nginx_module_ver:-"1.21.3"}
 if [[ ! "$apisix_nginx_module_ver" =~ ^[A-Za-z0-9._/-]+$ ]]; then
     echo "ERROR: invalid apisix_nginx_module_ver: $apisix_nginx_module_ver" >&2
     exit 1
 fi
-wasm_nginx_module_ver="0.7.0"
+wasm_nginx_module_ver="0.7.1"
 lua_var_nginx_module_ver="v0.5.3"
 lua_resty_events_ver="0.2.0"
-ngx_http_ffi_client_ver=${ngx_http_ffi_client_ver:-"v0.1.3"}
+ngx_http_ffi_client_ver=${ngx_http_ffi_client_ver:-"v0.1.4"}
 if [[ ! "$ngx_http_ffi_client_ver" =~ ^[A-Za-z0-9._/-]+$ ]]; then
     echo "ERROR: invalid ngx_http_ffi_client_ver: $ngx_http_ffi_client_ver" >&2
     exit 1
