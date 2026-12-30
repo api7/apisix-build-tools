@@ -75,7 +75,7 @@ source_notices() {
 
 # collect <group> <name> <version> <source dir> [SPDX expression]
 collect() {
-    local group=$1 name=$2 version=$3 src=$4 spdx=${5:-} dir=$out/$1/$2/$3 file
+    local group=$1 name=$2 version=$3 src=$4 spdx=${5:-} dir=$out/$1/$2/$3 file section
     mkdir -p "$dir"
     printf '%s\t%s\t%s\t%s\n' "$group" "$name" "$version" "$spdx" >> "$out/index.tsv"
 
@@ -88,8 +88,8 @@ collect() {
 
     for file in "$src"/README*; do
         [ -f "$file" ] || continue
-        readme_section "$file" > "$dir/README-license"
-        [ -s "$dir/README-license" ] || rm "$dir/README-license"
+        section=$(readme_section "$file")
+        [ -z "$section" ] || printf '%s\n' "$section" > "$dir/$(basename "$file")-license"
     done
 
     if [ "$group" == runtime ]; then
@@ -148,7 +148,7 @@ collect_prebuilt() {
     collect runtime pcre "$version" "pcre-$version"
 }
 
-# <name> <version> <SPDX expression> <source dir> of the crates linked into the
+# <name> <version> <source dir> <SPDX expression> of the crates linked into the
 # library of the package in the current directory. Proc macros and build
 # dependencies are not linked.
 linked_crates() {
@@ -159,7 +159,7 @@ linked_crates() {
         path=${path#(}
         path=${path%)}
         [ -n "$path" ] || path=$(echo "$CARGO_HOME"/registry/src/*/"$name-$version")
-        printf '%s\t%s\t%s\t%s\n' "$name" "$version" "${spdx//\// OR }" "$path"
+        printf '%s\t%s\t%s\t%s\n' "$name" "$version" "$path" "${spdx//\// OR }"
     done
 }
 
@@ -201,7 +201,7 @@ rustc-std-workspace-alloc = { path = "library/rustc-std-workspace-alloc" }
 rustc-std-workspace-std = { path = "library/rustc-std-workspace-std" }
 EOF
     (cd "$std/library/std" && linked_crates --features backtrace,panic-unwind) \
-        | awk -F '\t' -v std="$std/" 'index($4, std) != 1' >> crates.tsv
+        | awk -F '\t' -v std="$std/" 'index($3, std) != 1' >> crates.tsv
     LC_ALL=C sort -u -o crates.tsv crates.tsv
 
     mkdir -p rust-std/library
@@ -209,7 +209,7 @@ EOF
     cp -R "$std"/library/{backtrace,portable-simd,stdarch} rust-std/library
     collect wasmtime rust-std "$rust_version" rust-std "MIT OR Apache-2.0"
 
-    while IFS=$'\t' read -r name version spdx dir; do
+    while IFS=$'\t' read -r name version dir spdx; do
         case $dir in
         "$src"/*)
             # one project with one license file at its root

@@ -65,7 +65,7 @@ jobs:
       - name: smoke install in rockylinux:${{ matrix.dist.image_tag }}
         run: |
           RPM="apisix-runtime-${BUILD_APISIX_RUNTIME_VERSION}-0.${{ matrix.dist.el }}.x86_64.rpm"
-          docker run --rm -v "$PWD/output:/output" rockylinux:${{ matrix.dist.image_tag }} bash -c "
+          docker run --rm -v "$PWD/output:/output" rockylinux:${{ matrix.dist.image_tag }} bash -ec "
             yum -y localinstall /output/${RPM}
             test -x /usr/local/openresty/bin/openresty
             /usr/local/openresty/bin/openresty -V 2>&1 | grep -q APISIX_RUNTIME_VER
