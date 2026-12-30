@@ -152,13 +152,18 @@ collect_prebuilt() {
 # library of the package in the current directory. Proc macros and build
 # dependencies are not linked.
 linked_crates() {
+    local manifests
+    # where cargo has unpacked them: there can be a second registry cache
+    manifests=$(cargo metadata "$@" --filter-platform "$rust_target" --format-version 1 \
+        | grep -oE '"manifest_path":"[^"]+"' | cut -d '"' -f 4)
     cargo tree "$@" --target "$rust_target" -e normal,no-proc-macro --prefix none -f '{p}|{l}' > crates.txt
     sed 's/ (\*)$//' crates.txt | LC_ALL=C sort -u | while IFS='|' read -r package spdx; do
         read -r name version path <<< "$package"
         version=${version#v}
         path=${path#(}
         path=${path%)}
-        [ -n "$path" ] || path=$(echo "$CARGO_HOME"/registry/src/*/"$name-$version")
+        [ -n "$path" ] || path=$(awk -v end="/$name-$version/Cargo.toml" \
+            'substr($0, length($0) - length(end) + 1) == end {sub("/Cargo.toml$", ""); print}' <<< "$manifests")
         printf '%s\t%s\t%s\t%s\n' "$name" "$version" "$path" "${spdx//\// OR }"
     done
 }
@@ -171,7 +176,13 @@ collect_wasmtime() {
     lib=$OR_PREFIX/wasmtime-c-api/lib/libwasmtime.so
     tag=$(sed -n 's/^VER=//p' "$wasm_dir/install-wasmtime.sh")
     src=$workdir/wasmtime-src
-    git -c advice.detachedHead=false clone -q --depth=1 -b "$tag" https://github.com/bytecodealliance/wasmtime "$src"
+    if [ -d "$wasm_dir/wasmtime" ]; then
+        # The library was built from this checkout. Most of it is not part of the
+        # library, so it must not be collected with wasm-nginx-module.
+        mv "$wasm_dir/wasmtime" "$src"
+    else
+        git -c advice.detachedHead=false clone -q --depth=1 -b "$tag" https://github.com/bytecodealliance/wasmtime "$src"
+    fi
     # the manifests of the workspace refer to these; wasm-c-api has the license of wasm.h
     git -C "$src" submodule update -q --init --depth 1 \
         crates/wasi-common/WASI crates/wasi-crypto/spec crates/c-api/wasm-c-api
@@ -222,10 +233,12 @@ EOF
             cp "$rust_src"/{COPYRIGHT,LICENSE-APACHE,LICENSE-MIT} "$dir"
             ;;
         */compiler_builtins-*)
-            # Not in the crate: its README refers to the file in its repository.
-            commit=$(sed -n 's/.*"sha1": "\([0-9a-f]*\)".*/\1/p' "$dir/.cargo_vcs_info.json")
-            fetch "https://raw.githubusercontent.com/rust-lang/compiler-builtins/$commit/LICENSE.TXT" \
-                "$dir/LICENSE.TXT"
+            # Older crates do not have it: the README refers to the file in the repository.
+            if ! compgen -G "$dir/LICENSE*" > /dev/null; then
+                commit=$(sed -n 's/.*"sha1": "\([0-9a-f]*\)".*/\1/p' "$dir/.cargo_vcs_info.json")
+                fetch "https://raw.githubusercontent.com/rust-lang/compiler-builtins/$commit/LICENSE.TXT" \
+                    "$dir/LICENSE.TXT"
+            fi
             ;;
         esac
         collect wasmtime "$name" "$version" "$dir" "$spdx"
@@ -247,7 +260,6 @@ if ! command -v cargo > /dev/null; then
     # shellcheck source=/dev/null
     source "$HOME/.cargo/env"
 fi
-export CARGO_HOME=${CARGO_HOME:-$HOME/.cargo}
 export CARGO_REGISTRIES_CRATES_IO_PROTOCOL=sparse
 rust_target=$(rustc -vV | sed -n 's/^host: //p')
 
@@ -257,8 +269,9 @@ cp "$openresty/COPYRIGHT" "$openresty-root"
 
 collect runtime openssl "$OPENSSL_VERSION" "openssl-$OPENSSL_VERSION"
 collect_prebuilt
-collect_openresty
+# before collect_openresty: takes the checkout of Wasmtime out of wasm-nginx-module
 collect_wasmtime
+collect_openresty
 LC_ALL=C sort -u -o "$out/index.tsv" "$out/index.tsv"
 
 if [ ${#missing[@]} -gt 0 ]; then
