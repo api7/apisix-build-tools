@@ -123,6 +123,7 @@ build_apisix_runtime_apk() {
 }
 
 export_openresty_variables() {
+    export COLLECT_LICENSES=true
     export openssl_prefix=/usr/local/openresty/openssl3
     export zlib_prefix=/usr/local/openresty/zlib
     export pcre_prefix=/usr/local/openresty/pcre

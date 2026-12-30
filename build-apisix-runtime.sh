@@ -7,6 +7,10 @@ runtime_version=${runtime_version:-0.0.0}
 
 debug_args=${debug_args:-}
 ENABLE_FIPS=${ENABLE_FIPS:-"false"}
+# Put the license texts of the components into $OR_PREFIX/licenses. Needs
+# collect-runtime-licenses.sh next to this script.
+COLLECT_LICENSES=${COLLECT_LICENSES:-"false"}
+script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 OPENSSL_CONF_PATH=${OPENSSL_CONF_PATH:-$PWD/conf/openssl3/openssl.cnf}
 
 
@@ -252,3 +256,9 @@ cd ..
 cd wasm-nginx-module-${wasm_nginx_module_ver} || exit 1
 sudo OPENRESTY_PREFIX="$OR_PREFIX" make install
 cd ..
+
+if [ "$COLLECT_LICENSES" == "true" ]; then
+    OR_PREFIX="$OR_PREFIX" OPENSSL_VERSION="$OPENSSL_VERSION" OPENRESTY_VERSION="$OPENRESTY_VERSION" \
+        limit_ver="$limit_ver" "$script_dir/collect-runtime-licenses.sh"
+    sudo cp -r licenses "$OR_PREFIX"/
+fi

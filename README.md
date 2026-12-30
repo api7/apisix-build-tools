@@ -106,6 +106,11 @@ ls output/
 apisix-runtime_1.0.0-0~ubuntu20.04_amd64.deb
 ```
 
+The packages contain the license and notice texts of every linked or bundled
+component in `/usr/local/openresty/licenses`, with an `index.tsv` that lists the
+components and their versions. `collect-runtime-licenses.sh` takes them from the
+source trees of the build, and the build fails when a component has none.
+
 ### ngx_http_ffi_client
 
 `ngx_http_ffi_client` is the C HTTP client the AI plugins use for outbound LLM

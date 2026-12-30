@@ -12,6 +12,7 @@ on:
     paths:
       - 'utils/**'
       - 'build-apisix-runtime.sh'
+      - 'collect-runtime-licenses.sh'
       - 'package-apisix-runtime.sh'
       - 'post-install-apisix-runtime.sh'
       - 'dockerfiles/Dockerfile.apisix-runtime.rpm'
@@ -23,6 +24,7 @@ on:
     paths:
       - 'utils/**'
       - 'build-apisix-runtime.sh'
+      - 'collect-runtime-licenses.sh'
       - 'package-apisix-runtime.sh'
       - 'post-install-apisix-runtime.sh'
       - 'dockerfiles/Dockerfile.apisix-runtime.rpm'
@@ -67,6 +69,8 @@ jobs:
             yum -y localinstall /output/${RPM}
             test -x /usr/local/openresty/bin/openresty
             /usr/local/openresty/bin/openresty -V 2>&1 | grep -q APISIX_RUNTIME_VER
+            test -s /usr/local/openresty/licenses/runtime/nginx/*/LICENSE
+            test -s /usr/local/openresty/licenses/wasmtime/wasmtime/*/LICENSE
           "
 
       - name: Publish Artifact
