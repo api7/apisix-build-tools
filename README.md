@@ -9,7 +9,7 @@
 | Parameter       | Required | Description                                                                                                                                                                       | Example                              |
 |-----------------|----------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|--------------------------------------|
 | type            | True     | it can be `deb` or `rpm` or `apk`                                                                                                                                                 | type=rpm                             |
-| app             | True     | it can be `apisix`, `dashboard`, `apisix-base` or `apisix-runtime`                                                                                                                | app=apisix                           |
+| app             | True     | it can be `apisix`, `dashboard`, `apisix-base`, `apisix-runtime` or `openssl-fips-provider`                                                                                       | app=apisix                           |
 | checkout        | True     | the code branch or tag of the app which you want to package                                                                                                                       | checkout=2.1 or checkout=v2.1        |
 | version         | True     | the version of the package                                                                                                                                                        | version=10.10                        |
 | local_code_path | False    | the path of local code diretory of apisix or dashboard, which depends on the app parameter                                                                                        | local_code_path=/home/vagrant/apisix |
@@ -110,6 +110,32 @@ The packages contain the license and notice texts of every linked or bundled
 component in `/usr/local/openresty/licenses`, with an `index.tsv` that lists the
 components and their versions. `collect-runtime-licenses.sh` takes them from the
 source trees of the build, and the build fails when a component has none.
+
+### build openssl-fips-provider
+
+Packaging the OpenSSL FIPS provider for `apisix-runtime`. It is built from the
+unmodified source of a CMVP validated OpenSSL version, which is pinned in
+`build-openssl-fips-provider.sh` independently of the OpenSSL bundled in
+`apisix-runtime`.
+```sh
+make package type=deb app=openssl-fips-provider image_base=debian image_tag=bookworm-slim
+ls output/
+openssl-fips-provider_3.5.9-0~debianbookworm-slim_amd64.deb
+```
+
+Installing the package turns FIPS on for `apisix-runtime`, and removing it turns
+FIPS off. Restart nginx afterwards. To check which providers are in use:
+```sh
+/usr/local/openresty/openssl3/bin/openssl list -providers
+```
+
+The package has its own releases, because it does not depend on the version of
+`apisix-runtime`. Publishing a release builds, tests and uploads it. The tag is
+the pinned OpenSSL version and the package iteration; raise the iteration when
+only the packaging changes:
+```sh
+gh release create openssl-fips-provider/3.5.9-0 --latest=false --title openssl-fips-provider/3.5.9-0 --notes "..."
+```
 
 ### ngx_http_ffi_client
 

@@ -1,0 +1,20 @@
+ARG IMAGE_BASE="debian"
+ARG IMAGE_TAG="bookworm-slim"
+
+FROM ${IMAGE_BASE}:${IMAGE_TAG} AS build
+
+ARG IMAGE_BASE
+ARG IMAGE_TAG
+ARG ITERATION=0
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends build-essential ca-certificates perl wget
+
+WORKDIR /tmp/build
+COPY build-openssl-fips-provider.sh ./
+COPY conf/openssl3/openssl-fips.cnf ./conf/openssl3/
+
+RUN DIST="${IMAGE_BASE}${IMAGE_TAG}" ITERATION="${ITERATION}" ./build-openssl-fips-provider.sh
+
+FROM scratch
+COPY --from=build /output/ /

@@ -1,0 +1,35 @@
+# Installed as openssl.cnf by the openssl-fips-provider package, so that
+# apisix-runtime uses the FIPS provider only.
+
+# Report errors in this file instead of ignoring them.
+config_diagnostics = 1
+openssl_conf = openssl_init
+
+.include /usr/local/openresty/openssl3/ssl/fipsmodule.cnf
+
+# alg_section must stay first. When the provider cannot be loaded, nginx only
+# logs an alert and OpenSSL falls back to the default provider; with fips=yes
+# already in effect, none of its algorithms can be used.
+[openssl_init]
+alg_section = algorithm_sect
+providers = provider_sect
+ssl_conf = ssl_sect
+
+[provider_sect]
+fips = fips_sect
+base = base_sect
+
+# Encoders and decoders only, no cryptographic algorithms.
+[base_sect]
+activate = 1
+
+# fips.so also contains algorithms that are not approved, marked fips=no.
+[algorithm_sect]
+default_properties = fips=yes
+
+[ssl_sect]
+system_default = system_default_sect
+
+# Same as openssl.cnf; the minimum strength is enforced by the FIPS provider.
+[system_default_sect]
+CipherString = DEFAULT:@SECLEVEL=0

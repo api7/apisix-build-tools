@@ -1,0 +1,91 @@
+name: package openssl-fips-provider deb
+
+on:
+  pull_request:
+    branches: [ master ]
+    paths:
+      - .github/workflows/package-openssl-fips-provider-deb.yml
+      - Makefile
+      - build-openssl-fips-provider.sh
+      - conf/openssl3/openssl-fips.cnf
+      - dockerfiles/Dockerfile.openssl-fips-provider.deb
+      - test/openssl-fips-provider/**
+  # tag: openssl-fips-provider/<OpenSSL version>-<iteration>
+  release:
+    types: [ published ]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.event_name == 'pull_request' || startsWith(github.event.release.tag_name, 'openssl-fips-provider/')
+    # The Linux environments on the certificate are amd64 only.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      # a released runtime to test the package with
+      APISIX_RUNTIME: 1.5.3
+    outputs:
+      deb: ${{ env.DEB }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Build openssl-fips-provider deb
+        env:
+          BUILDKIT_PROGRESS: plain
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          version="${RELEASE_TAG#openssl-fips-provider/}"
+          iteration="${version##*-}"
+          if [[ -n "$RELEASE_TAG" && ! "$version" =~ ^[0-9.]+-[0-9]+$ ]]; then
+            echo "invalid release tag: $RELEASE_TAG" >&2
+            exit 1
+          fi
+          make package type=deb app=openssl-fips-provider image_base=debian image_tag=bookworm-slim iteration="${iteration:-0}"
+          deb=$(basename output/openssl-fips-provider_*.deb)
+          if [[ -n "$RELEASE_TAG" && "$deb" != "openssl-fips-provider_${version}~"* ]]; then
+            echo "release tag $RELEASE_TAG does not match the built package $deb" >&2
+            exit 1
+          fi
+          echo "DEB=$deb" >> "$GITHUB_ENV"
+
+      - name: Smoke test
+        run: |
+          runtime_deb="apisix-runtime_${APISIX_RUNTIME}-0.debianbookworm-slim_amd64.deb"
+          wget --no-verbose --tries=3 -P output \
+            "https://github.com/api7/apisix-build-tools/releases/download/apisix-runtime%2F${APISIX_RUNTIME}/${runtime_deb}"
+          docker run --rm -v "$PWD:/src:ro" debian:bookworm-slim \
+            /src/test/openssl-fips-provider/smoke-test.sh "/src/output/${runtime_deb}" "/src/output/${DEB}"
+
+      - name: Publish Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.DEB }}
+          path: output/${{ env.DEB }}
+          retention-days: 30
+          if-no-files-found: error
+
+  release:
+    if: github.event_name == 'release'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      DEB: ${{ needs.build.outputs.deb }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ env.DEB }}
+
+      # Without --clobber: users pin the checksum of a published package.
+      - name: Upload release asset
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: gh release upload "$RELEASE_TAG" "$DEB"
