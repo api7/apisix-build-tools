@@ -12,6 +12,7 @@ on:
     paths:
       - 'utils/**'
       - 'build-apisix-runtime.sh'
+      - 'collect-runtime-licenses.sh'
       - 'package-apisix-runtime.sh'
       - 'post-install-apisix-runtime.sh'
       - 'dockerfiles/Dockerfile.apisix-runtime.rpm'
@@ -23,6 +24,7 @@ on:
     paths:
       - 'utils/**'
       - 'build-apisix-runtime.sh'
+      - 'collect-runtime-licenses.sh'
       - 'package-apisix-runtime.sh'
       - 'post-install-apisix-runtime.sh'
       - 'dockerfiles/Dockerfile.apisix-runtime.rpm'
@@ -32,7 +34,7 @@ on:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.platform.runner }}
     timeout-minutes: 60
     env:
       BUILD_APISIX_RUNTIME_VERSION: 1.0.1
@@ -42,6 +44,10 @@ jobs:
         dist:
           - { image_tag: "8", el: el8 }
           - { image_tag: "9", el: el9 }
+        platform:
+          - { runner: ubuntu-latest, rpm_arch: x86_64, build_arch: linux/amd64 }
+          # Wasmtime is built from source here, unlike on x86_64
+          - { runner: ubuntu-24.04-arm, rpm_arch: aarch64, build_arch: linux/arm64/v8 }
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -52,27 +58,29 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y make ruby ruby-dev rubygems build-essential rpm
 
-      - name: build apisix-runtime rpm (${{ matrix.dist.el }})
+      - name: build apisix-runtime rpm (${{ matrix.dist.el }} ${{ matrix.platform.rpm_arch }})
         env:
           # Stream inner docker build output so a failing build step surfaces in CI.
           BUILDKIT_PROGRESS: plain
         run: |
           make package type=rpm app=apisix-runtime runtime_version=${BUILD_APISIX_RUNTIME_VERSION} \
-            image_base=rockylinux image_tag=${{ matrix.dist.image_tag }} arch=linux/amd64
+            image_base=rockylinux image_tag=${{ matrix.dist.image_tag }} arch=${{ matrix.platform.build_arch }}
 
       - name: smoke install in rockylinux:${{ matrix.dist.image_tag }}
         run: |
-          RPM="apisix-runtime-${BUILD_APISIX_RUNTIME_VERSION}-0.${{ matrix.dist.el }}.x86_64.rpm"
-          docker run --rm -v "$PWD/output:/output" rockylinux:${{ matrix.dist.image_tag }} bash -c "
+          RPM="apisix-runtime-${BUILD_APISIX_RUNTIME_VERSION}-0.${{ matrix.dist.el }}.${{ matrix.platform.rpm_arch }}.rpm"
+          docker run --rm -v "$PWD/output:/output" rockylinux:${{ matrix.dist.image_tag }} bash -ec "
             yum -y localinstall /output/${RPM}
             test -x /usr/local/openresty/bin/openresty
             /usr/local/openresty/bin/openresty -V 2>&1 | grep -q APISIX_RUNTIME_VER
+            test -s /usr/local/openresty/licenses/runtime/nginx/*/LICENSE
+            test -s /usr/local/openresty/licenses/wasmtime/wasmtime/*/LICENSE
           "
 
       - name: Publish Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: apisix-runtime-${{ env.BUILD_APISIX_RUNTIME_VERSION }}-0.${{ matrix.dist.el }}.x86_64.rpm
-          path: output/apisix-runtime-${{ env.BUILD_APISIX_RUNTIME_VERSION }}-0.${{ matrix.dist.el }}.x86_64.rpm
+          name: apisix-runtime-${{ env.BUILD_APISIX_RUNTIME_VERSION }}-0.${{ matrix.dist.el }}.${{ matrix.platform.rpm_arch }}.rpm
+          path: output/apisix-runtime-${{ env.BUILD_APISIX_RUNTIME_VERSION }}-0.${{ matrix.dist.el }}.${{ matrix.platform.rpm_arch }}.rpm
           retention-days: 5
           if-no-files-found: error
