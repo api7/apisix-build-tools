@@ -45,7 +45,33 @@ jobs:
       - name: Build api7ee-runtime-debug deb
         run: |
           make package type=deb app=api7ee-runtime runtime_version=${version} image_base=debian image_tag=bookworm-slim arch=${{ matrix.platform.build_arch }} build_latest=latest artifact=api7ee-runtime-debug
-      
+
+      - name: Check the license texts in the packages
+        run: |
+          for name in api7ee-runtime api7ee-runtime-debug; do
+            docker run --rm -i -v "$PWD/output:/output" debian:bookworm-slim bash -euo pipefail -s \
+              "/output/${name}_${version}-0~debianbookworm-slim_${{ matrix.platform.arch }}.deb" <<'EOF'
+          dpkg -i "$1"
+          cd /usr/local/openresty/licenses
+          cat index.tsv
+          while IFS=$'\t' read -r group name version _; do
+            find "$group/$name/$version" -type f -size +0 | grep -q . \
+              || { echo "no license text: $name $version"; exit 1; }
+          done < index.tsv
+          test -s runtime/nginx/*/LICENSE
+          test -s runtime/openssl/*/LICENSE.txt
+          test -s wasmtime/wasmtime/*/LICENSE
+          test -s etcdctl/go.etcd.io/etcd/etcdctl/v3/*/LICENSE
+          # notices that are only in the linked Go sources
+          grep -A 40 -x 'src/math/log.go:' etcdctl/go-std/*/SOURCE-NOTICES | grep 'by Sun Microsystems'
+          grep 'Copyright 2008 Google Inc.' etcdctl/google.golang.org/protobuf/*/SOURCE-NOTICES
+          if [ "$(dpkg --print-architecture)" = amd64 ]; then
+            grep -A 40 -x 'src/runtime/memmove_amd64.s:' etcdctl/go-std/*/SOURCE-NOTICES \
+              | grep -E 'Lucent Technologies|Vita Nuova'
+          fi
+          EOF
+          done
+
       - name: Upload Artifact
         uses: actions/upload-artifact@v4
         with:

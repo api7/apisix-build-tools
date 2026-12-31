@@ -7,6 +7,10 @@ runtime_version=${runtime_version:-0.0.0}
 
 debug_args=${debug_args:-}
 ENABLE_FIPS=${ENABLE_FIPS:-"false"}
+# Put the license texts of the components into $OR_PREFIX/licenses. Needs
+# collect-runtime-licenses.sh next to this script.
+COLLECT_LICENSES=${COLLECT_LICENSES:-"false"}
+script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 OPENSSL_CONF_PATH=${OPENSSL_CONF_PATH:-$PWD/conf/openssl3/openssl.cnf}
 
 
@@ -248,3 +252,9 @@ tar xf etcd-v${ETCD_VERSION}-linux-${ETCD_ARCH}.tar.gz
 # ship etcdctl under the same bin dir of openresty so we can package it easily
 sudo cp etcd-v${ETCD_VERSION}-linux-${ETCD_ARCH}/etcdctl "$OR_PREFIX"/bin/
 rm -rf etcd-v${ETCD_VERSION}-linux-${ETCD_ARCH}
+
+if [ "$COLLECT_LICENSES" == "true" ]; then
+    OR_PREFIX="$OR_PREFIX" OPENSSL_VERSION="$OPENSSL_VERSION" OPENRESTY_VERSION="$OPENRESTY_VERSION" \
+        limit_ver="$limit_ver" ETCD_VERSION="$ETCD_VERSION" "$script_dir/collect-runtime-licenses.sh"
+    sudo cp -r licenses "$OR_PREFIX"/
+fi
