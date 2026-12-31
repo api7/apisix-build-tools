@@ -295,6 +295,16 @@ package-apisix-runtime-rpm:
 package-apisix-runtime-deb:
 	$(call package_runtime,apisix-runtime,deb)
 
+### build and package deb for openssl-fips-provider:
+.PHONY: package-openssl-fips-provider-deb
+package-openssl-fips-provider-deb:
+	DOCKER_BUILDKIT=1 docker build --output type=local,dest=./output \
+		--build-arg IMAGE_BASE=$(image_base) \
+		--build-arg IMAGE_TAG=$(image_tag) \
+		--build-arg ITERATION=$(iteration) \
+		--platform $(arch) \
+		-f ./dockerfiles/Dockerfile.openssl-fips-provider.deb .
+
 ### build apisix-base:
 .PHONY: build-apisix-base-rpm
 build-apisix-base-rpm:
@@ -333,8 +343,8 @@ build-fpm:
 	-t api7/fpm - < ./dockerfiles/Dockerfile.fpm
 endif
 
-ifeq ($(filter $(app),apisix dashboard apisix-base apisix-runtime),)
-$(info  the app's value have to be apisix, dashboard, apisix-base and apisix-runtime!)
+ifeq ($(filter $(app),apisix dashboard apisix-base apisix-runtime openssl-fips-provider),)
+$(info  the app's value have to be apisix, dashboard, apisix-base, apisix-runtime and openssl-fips-provider!)
 
 else ifeq ($(filter $(type),rpm deb apk),)
 $(info  the type's value have to be rpm, deb or apk!)
@@ -353,6 +363,9 @@ else ifeq ($(app)_$(type),apisix-runtime_deb)
 package: build-fpm
 package: build-apisix-runtime-deb
 package: package-apisix-runtime-deb
+
+else ifeq ($(app)_$(type),openssl-fips-provider_deb)
+package: package-openssl-fips-provider-deb
 
 else ifeq ($(app)_$(type),apisix-runtime_rpm)
 package: build-fpm
