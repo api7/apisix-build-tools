@@ -76,6 +76,33 @@ source_notices() {
             }')
 }
 
+# The comments of the Go sources that go-files.tsv lists for the module <name>
+# which state a copyright or license that the collected texts in <dir> do not have.
+# Code copied from other projects has its notice only there.
+go_source_notices() {
+    local name=$1 src=$2 dir=$3
+    awk -F '\t' -v name="$name" -v prefix="$src/" \
+        '$1 == name {print substr($4, length(prefix) + 1)}' "$workdir/go-files.tsv" \
+        | LC_ALL=C sort | (cd "$src" && SEEN=$dir xargs -d '\n' perl -e '
+            sub key { my $k = lc shift; $k =~ s/[^a-z]+/ /g; $k =~ s/^ | $//g; $k }
+            open(my $texts, "-|", "find", $ENV{SEEN}, qw(-type f -exec cat {} +)) or die;
+            my $seen = do { local $/; key(<$texts> // "") };
+            for my $path (@ARGV) {
+                open(my $in, "<", $path) or die "$path: $!";
+                my $code = do { local $/; <$in> } // "";
+                while ($code =~ m{(^[ \t]*/\*.*?\*/|(?:^[ \t]*//[^\n]*\n)+)}gsm) {
+                    my $comment = $1;
+                    next unless $comment =~ /copyright|\(c\)\s*\d{4}|licen[cs]ed under|public domain|redistribution and use|permission is hereby|permission to use/i;
+                    my @lines = map { s{^[ \t]*(?:/\*+|\*+/|\*|//+)?[ \t]?}{}r } split /\r?\n/, $comment;
+                    s{\s*(?:\*+/)?\s*$}{} for @lines;
+                    my $key = key("@lines");
+                    next if index(" $seen ", " $key ") >= 0;
+                    $seen .= " $key";
+                    print "$path:\n\n", map({ "    $_\n" } @lines), "\n";
+                }
+            }')
+}
+
 # collect <group> <name> <version> <source dir> [SPDX expression]
 collect() {
     local group=$1 name=$2 version=$3 src=$4 spdx=${5:-} dir=$out/$1/$2/$3 file section
@@ -95,10 +122,11 @@ collect() {
         [ -z "$section" ] || printf '%s\n' "$section" > "$dir/$(basename "$file")-license"
     done
 
-    if [ "$group" == runtime ]; then
-        source_notices "$src" "$dir" > "$workdir/source-notices"
-        [ ! -s "$workdir/source-notices" ] || cp "$workdir/source-notices" "$dir/SOURCE-NOTICES"
-    fi
+    case $group in
+    runtime) source_notices "$src" "$dir" ;;
+    etcdctl) go_source_notices "$name" "$src" "$dir" ;;
+    esac > "$workdir/source-notices"
+    [ ! -s "$workdir/source-notices" ] || cp "$workdir/source-notices" "$dir/SOURCE-NOTICES"
 
     [ -n "$(find "$dir" -maxdepth 1 -type f -size +0 ! -name SOURCE-NOTICES)" ] || missing+=("$name $version")
 }
@@ -261,9 +289,10 @@ EOF
     fi
 }
 
-# etcdctl is a release build of etcd, which names its modules.
+# etcdctl is a release build of etcd. The packages and files that are linked for
+# this architecture come from the sources of the tag.
 collect_etcdctl() {
-    local binary=$OR_PREFIX/bin/etcdctl go=$workdir/go/bin/go arch=amd64 name version dir
+    local binary=$OR_PREFIX/bin/etcdctl go=$workdir/go/bin/go src=$workdir/etcd arch=amd64 name version dir
     [ "$(uname -m)" != aarch64 ] || arch=arm64
     fetch "https://go.dev/dl/go$ETCD_GO_VERSION.linux-$arch.tar.gz" go.tar.gz
     tar -xzf go.tar.gz
@@ -271,21 +300,30 @@ collect_etcdctl() {
         echo "ERROR: ETCD_GO_VERSION is $ETCD_GO_VERSION, but $("$go" version "$binary")" >&2
         exit 1
     fi
-    mkdir go-std
-    cp -R go/LICENSE go/src/vendor go-std
-    collect etcdctl go-std "$ETCD_GO_VERSION" go-std
+    git -c advice.detachedHead=false clone -q --depth=1 -b "v$ETCD_VERSION" https://github.com/etcd-io/etcd "$src"
 
-    # The binary has no version for its main module.
-    "$go" version -m "$binary" | awk -F '\t' -v etcd="v$ETCD_VERSION" '
-        $2 == "mod" {print $3 "\t" etcd}
-        $2 == "dep" {print $3 "\t" $4}' > modules.tsv
-    if [ "$(wc -l < modules.tsv)" -lt 2 ]; then
-        echo "ERROR: no modules found in $binary" >&2
+    # <module> <version> <module dir> <file>; the main module has no version
+    (cd "$src/etcdctl" && GOPATH=$workdir/gopath CGO_ENABLED=0 "$go" list -deps -f '
+        {{- $module := "go-std\t'"$ETCD_GO_VERSION\t$workdir/go"'" }}
+        {{- with .Module }}{{ $module = printf "%s\t%s\t%s" .Path (or .Version "v'"$ETCD_VERSION"'") .Dir }}{{ end }}
+        {{- $dir := .Dir }}
+        {{- range .GoFiles }}{{ printf "%s\t%s/%s\n" $module $dir . }}{{ end }}
+        {{- range .SFiles }}{{ printf "%s\t%s/%s\n" $module $dir . }}{{ end }}
+        {{- range .HFiles }}{{ printf "%s\t%s/%s\n" $module $dir . }}{{ end }}' .) \
+        | sed '/^$/d' > go-files.tsv
+    cut -f 1-3 go-files.tsv | LC_ALL=C sort -u > modules.tsv
+
+    if ! diff <(awk -F '\t' '$1 != "go-std" {print $1 "\t" $2}' modules.tsv) \
+        <("$go" version -m "$binary" | awk -F '\t' -v main="v$ETCD_VERSION" '
+            $2 == "mod" {print $3 "\t" main}
+            $2 == "dep" {print $3 "\t" $4}' | LC_ALL=C sort); then
+        echo "ERROR: $binary has other modules than the sources of etcd $ETCD_VERSION" >&2
         exit 1
     fi
-    while IFS=$'\t' read -r name version; do
-        dir=$(GOPATH=$workdir/gopath "$go" mod download -json "$name@$version" \
-            | sed -n 's/^\t"Dir": "\(.*\)",$/\1/p')
+
+    # not part of the library, but with license files
+    rm -rf go/src/cmd go/misc
+    while IFS=$'\t' read -r name version dir; do
         collect etcdctl "$name" "$version" "$dir"
     done < modules.tsv
 }

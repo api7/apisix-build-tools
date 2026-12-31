@@ -62,6 +62,13 @@ jobs:
           test -s runtime/openssl/*/LICENSE.txt
           test -s wasmtime/wasmtime/*/LICENSE
           test -s etcdctl/go.etcd.io/etcd/etcdctl/v3/*/LICENSE
+          # notices that are only in the linked Go sources
+          grep -A 40 -x 'src/math/log.go:' etcdctl/go-std/*/SOURCE-NOTICES | grep 'by Sun Microsystems'
+          grep 'Copyright 2008 Google Inc.' etcdctl/google.golang.org/protobuf/*/SOURCE-NOTICES
+          if [ "$(dpkg --print-architecture)" = amd64 ]; then
+            grep -A 40 -x 'src/runtime/memmove_amd64.s:' etcdctl/go-std/*/SOURCE-NOTICES \
+              | grep -E 'Lucent Technologies|Vita Nuova'
+          fi
           EOF
           done
 
