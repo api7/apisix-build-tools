@@ -22,6 +22,8 @@ if [ "$PACKAGE_TYPE" == "deb" ]; then
     openresty_pcre_version="$openresty_pcre_version~$pkg_suffix"
 fi
 
+test -s /tmp/build/output/openresty/licenses/index.tsv
+
 fpm -f -s dir -t "$PACKAGE_TYPE" \
     --"$PACKAGE_TYPE"-dist "$dist" \
     -n "$artifact" \
