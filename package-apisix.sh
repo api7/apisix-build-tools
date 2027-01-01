@@ -15,7 +15,10 @@ then
 	dep_ldap="libldap2-dev"
     dep_libyaml="libyaml-dev"
 fi
-dep_pcre="pcre"
+# nginx and rex_pcre use the PCRE1 bundled in /usr/local/openresty/pcre, the only
+# system PCRE library in the package is the PCRE2 that rex_pcre2 links against.
+# EL10 has no pcre package.
+dep_pcre="pcre2"
 if [ "$PACKAGE_TYPE" == "deb" ]
 then
 	dep_pcre="libpcre3"
