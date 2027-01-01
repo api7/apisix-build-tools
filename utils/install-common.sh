@@ -37,7 +37,10 @@ install_openresty_deb() {
     DEBIAN_FRONTEND=noninteractive apt-get update
     # libxml2-dev, libxslt1-dev and zlib1g-dev are required to build the
     # lua-resty-saml dependency (xmlsec1 + saml.c); cmake builds rapidjson.
-    DEBIAN_FRONTEND=noninteractive apt-get install -y libreadline-dev lsb-release libpcre3 libpcre3-dev libpcre2-dev libldap2-dev libxml2-dev libxslt1-dev zlib1g-dev cmake perl build-essential
+    # No libpcre3-dev: Ubuntu 26.04 and Debian 13 dropped PCRE1, lrexlib-pcre
+    # builds against the PCRE1 bundled in /usr/local/openresty/pcre instead
+    # (linux-install-luarocks.sh sets PCRE_DIR to it).
+    DEBIAN_FRONTEND=noninteractive apt-get install -y libreadline-dev lsb-release libpcre2-dev libldap2-dev libxml2-dev libxslt1-dev zlib1g-dev cmake perl build-essential
     DEBIAN_FRONTEND=noninteractive apt-get -y install --no-install-recommends wget gnupg ca-certificates
 }
 
