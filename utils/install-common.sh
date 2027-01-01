@@ -45,7 +45,10 @@ install_openresty_rpm() {
     # libxml2-devel, libxslt-devel and zlib-devel are required to build the
     # lua-resty-saml dependency (xmlsec1 + saml.c); diffutils provides cmp/diff
     # used by its configure script (absent on UBI); cmake builds rapidjson.
-    yum install -y pcre pcre-devel pcre2 pcre2-devel openldap-devel libxml2 libxml2-devel libxslt libxslt-devel zlib-devel diffutils cmake
+    # No pcre-devel: EL10 dropped PCRE1, lrexlib-pcre builds against the PCRE1
+    # bundled in /usr/local/openresty/pcre instead (linux-install-luarocks.sh
+    # sets PCRE_DIR to it).
+    yum install -y pcre2 pcre2-devel openldap-devel libxml2 libxml2-devel libxslt libxslt-devel zlib-devel diffutils cmake
 }
 
 install_luarocks() {
